@@ -1,0 +1,29 @@
+# 이 파일을 복사해 application.yaml로 저장하고 토큰을 넣으세요. (application.yaml은 .gitignore 대상)
+#   cp src/main/resources/application.yaml.example src/main/resources/application.yaml
+
+spring:
+  application:
+    name: github-proxy
+
+server:
+  port: ${PORT:8080}
+
+proxy:
+  github:
+    api-base-url: https://api.github.com
+    # GitHub Personal Access Token (권한 없이 발급한 fine-grained / classic 토큰이면 충분)
+    # 없으면 비인증 요청(IP당 60회/시간)으로 동작합니다.
+    # 직접 넣으려면 콜론 뒤 빈칸에 붙여 넣으세요: ${GITHUB_TOKEN:github_pat_xxx}
+    # (GITHUB_TOKEN 환경 변수가 있으면 그 값이 우선합니다)
+    token: ${GITHUB_TOKEN:}
+    connect-timeout: 5s
+    read-timeout: 15s
+  cache:
+    # 이 시간 동안은 GitHub에 묻지 않고 캐시로 바로 응답
+    fresh-ttl: ${CACHE_FRESH_TTL:60s}
+    # fresh-ttl 이후에는 ETag로 재검증(304는 rate limit 차감 없음), 이 시간이 지나면 폐기
+    max-age: ${CACHE_MAX_AGE:1h}
+    max-entries: ${CACHE_MAX_ENTRIES:1000}
+  cors:
+    # 쉼표로 구분. 와일드카드 패턴 가능 (예: https://*.vercel.app)
+    allowed-origins: ${CORS_ALLOWED_ORIGINS:http://localhost:5173,http://localhost:4173,https://react-github-visualizer-omega.vercel.app}

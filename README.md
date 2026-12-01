@@ -41,15 +41,6 @@ export GITHUB_TOKEN=ghp_xxx   # 선택. 권한(scope) 없는 토큰이면 충분
 
 공통 설정(CORS 주소, 캐시 등)을 바꿀 때는 `application.yaml.example`도 같이 수정해서 커밋하세요.
 
-Docker:
-
-```bash
-docker build -t github-proxy .
-docker run -p 8080:8080 -e GITHUB_TOKEN=ghp_xxx \
-  -e CORS_ALLOWED_ORIGINS=https://react-github-visualizer-omega.vercel.app \
-  github-proxy
-```
-
 ### 환경 변수
 
 | 변수 | 기본값 | 설명 |

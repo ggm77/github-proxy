@@ -27,7 +27,7 @@ import org.springframework.web.context.WebApplicationContext;
 
 import com.seohamin.github_proxy.github.ProxyResult.CacheStatus;
 
-@SpringBootTest(properties = "proxy.cors.allowed-origins=http://localhost:5173,https://*.vercel.app,https://trailing-slash.example.com/")
+@SpringBootTest(properties = {"proxy.github.token=", "proxy.cors.allowed-origins=http://localhost:5173,https://*.vercel.app,https://trailing-slash.example.com/"})
 class GithubProxyControllerTest {
 
 	@Autowired
@@ -56,6 +56,19 @@ class GithubProxyControllerTest {
 				.andExpect(content().string("[]"))
 				.andExpect(header().string("X-Proxy-Cache", "MISS"))
 				.andExpect(header().string("X-RateLimit-Remaining", "4999"));
+	}
+
+	@Test
+	void routesUserAndReadme() throws Exception {
+		CachedResponse ok = new CachedResponse(200, "{}".getBytes(StandardCharsets.UTF_8), MediaType.APPLICATION_JSON,
+				null, Map.of(), Instant.now());
+		given(service.getUser("octocat")).willReturn(new ProxyResult(ok, CacheStatus.MISS));
+		given(service.getRepoReadme(eq("octocat"), eq("octocat"), any())).willReturn(new ProxyResult(ok, CacheStatus.HIT));
+
+		mockMvc.perform(get("/api/github/users/octocat")).andExpect(status().isOk());
+		mockMvc.perform(get("/api/github/repos/octocat/octocat/readme"))
+				.andExpect(status().isOk())
+				.andExpect(header().string("X-Proxy-Cache", "HIT"));
 	}
 
 	@Test

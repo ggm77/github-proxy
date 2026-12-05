@@ -8,7 +8,6 @@ import java.util.List;
 import java.util.Map;
 import java.util.Set;
 import java.util.TreeSet;
-import java.util.regex.Pattern;
 
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
@@ -37,11 +36,6 @@ public class GithubProxyService {
 
 	private static final Logger log = LoggerFactory.getLogger(GithubProxyService.class);
 
-	/** GitHub 사용자/조직 이름 규칙: 1~39자, 영숫자와 단일 하이픈, 하이픈으로 시작/끝 불가 */
-	private static final Pattern OWNER = Pattern.compile("^[A-Za-z\\d](?:[A-Za-z\\d]|-(?=[A-Za-z\\d])){0,38}$");
-	/** 저장소 이름: 영숫자, '.', '-', '_' 최대 100자 ('.', '..' 제외) */
-	private static final Pattern REPO = Pattern.compile("^[A-Za-z\\d._-]{1,100}$");
-
 	/** 클라이언트에 전달할 GitHub 응답 헤더 */
 	static final List<String> FORWARDED_HEADERS = List.of(
 			"X-RateLimit-Limit", "X-RateLimit-Remaining", "X-RateLimit-Reset",
@@ -57,9 +51,14 @@ public class GithubProxyService {
 		this.properties = properties;
 		this.clock = clock;
 		this.cache = Caffeine.newBuilder()
-				.maximumSize(properties.cache().maxEntries())
+				.maximumWeight(properties.cache().maxBytes().toBytes())
+				.<String, CachedResponse>weigher((key, value) -> key.length() + value.body().length + 512)
 				.expireAfterWrite(properties.cache().maxAge())
 				.build();
+	}
+
+	public ProxyResult getUser(String username) {
+		return proxy("/users/{username}", Map.of("username", owner(username)), null, Set.of());
 	}
 
 	public ProxyResult getUserRepos(String username, MultiValueMap<String, String> query) {
@@ -80,6 +79,19 @@ public class GithubProxyService {
 	public ProxyResult getRepoContributors(String owner, String repo, MultiValueMap<String, String> query) {
 		return proxy("/repos/{owner}/{repo}/contributors", Map.of("owner", owner(owner), "repo", repo(repo)),
 				query, Set.of("per_page", "page", "anon"));
+	}
+
+	/**
+	 * README (content는 base64). 프로필 README는 owner와 repo에 같은 사용자명을 넣으면 된다.
+	 * README가 없으면 GitHub의 404를 그대로 전달한다.
+	 */
+	public ProxyResult getRepoReadme(String owner, String repo, MultiValueMap<String, String> query) {
+		String ref = query == null ? null : query.getFirst("ref");
+		if (ref != null && (ref.isBlank() || ref.length() > 255)) {
+			throw new InvalidRequestException("Invalid ref: " + ref);
+		}
+		return proxy("/repos/{owner}/{repo}/readme", Map.of("owner", owner(owner), "repo", repo(repo)),
+				query, Set.of("ref"));
 	}
 
 	public ProxyResult getRepoLanguages(String owner, String repo) {
@@ -188,17 +200,11 @@ public class GithubProxyService {
 	}
 
 	private static String owner(String value) {
-		if (value == null || !OWNER.matcher(value).matches()) {
-			throw new InvalidRequestException("Invalid GitHub username: " + value);
-		}
-		return value;
+		return GithubNames.requireOwner(value);
 	}
 
 	private static String repo(String value) {
-		if (value == null || !REPO.matcher(value).matches() || value.equals(".") || value.equals("..")) {
-			throw new InvalidRequestException("Invalid repository name: " + value);
-		}
-		return value;
+		return GithubNames.requireRepo(value);
 	}
 
 	private static boolean isCacheable(int status) {

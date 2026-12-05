@@ -21,11 +21,14 @@ import org.springframework.web.bind.annotation.RestController;
 public class GithubProxyController {
 
 	public static final String CACHE_HEADER = "X-Proxy-Cache";
+	/** 저장소가 너무 많아 일부만 집계했을 때 GraphQL 집계 응답에 붙는 헤더 */
+	public static final String TRUNCATED_HEADER = "X-Repositories-Truncated";
 	public static final List<String> EXPOSED_HEADERS;
 
 	static {
 		List<String> exposed = new ArrayList<>(GithubProxyService.FORWARDED_HEADERS);
 		exposed.add(CACHE_HEADER);
+		exposed.add(TRUNCATED_HEADER);
 		EXPOSED_HEADERS = List.copyOf(exposed);
 	}
 
@@ -33,6 +36,11 @@ public class GithubProxyController {
 
 	public GithubProxyController(GithubProxyService service) {
 		this.service = service;
+	}
+
+	@GetMapping("/users/{username}")
+	public ResponseEntity<byte[]> user(@PathVariable String username) {
+		return toResponse(service.getUser(username));
 	}
 
 	@GetMapping("/users/{username}/repos")
@@ -56,6 +64,12 @@ public class GithubProxyController {
 	public ResponseEntity<byte[]> contributors(@PathVariable String owner, @PathVariable String repo,
 			@RequestParam MultiValueMap<String, String> query) {
 		return toResponse(service.getRepoContributors(owner, repo, query));
+	}
+
+	@GetMapping("/repos/{owner}/{repo}/readme")
+	public ResponseEntity<byte[]> readme(@PathVariable String owner, @PathVariable String repo,
+			@RequestParam MultiValueMap<String, String> query) {
+		return toResponse(service.getRepoReadme(owner, repo, query));
 	}
 
 	@GetMapping("/repos/{owner}/{repo}/languages")

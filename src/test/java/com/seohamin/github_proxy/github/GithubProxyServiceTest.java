@@ -31,6 +31,7 @@ import org.springframework.http.MediaType;
 import org.springframework.test.web.client.MockRestServiceServer;
 import org.springframework.util.LinkedMultiValueMap;
 import org.springframework.util.MultiValueMap;
+import org.springframework.util.unit.DataSize;
 import org.springframework.web.client.RestClient;
 
 import com.seohamin.github_proxy.config.GithubClientConfig;
@@ -52,8 +53,8 @@ class GithubProxyServiceTest {
 
 	private void setUp(String token) {
 		ProxyProperties properties = new ProxyProperties(
-				new ProxyProperties.Github(API, token, Duration.ofSeconds(5), Duration.ofSeconds(15)),
-				new ProxyProperties.Cache(Duration.ofSeconds(60), Duration.ofHours(1), 100),
+				new ProxyProperties.Github(API, token, Duration.ofSeconds(5), Duration.ofSeconds(15), true),
+				new ProxyProperties.Cache(Duration.ofSeconds(60), Duration.ofHours(1), 100, DataSize.ofMegabytes(64), Duration.ofMinutes(10)),
 				new ProxyProperties.Cors(List.of("http://localhost:5173")));
 		RestClient.Builder builder = RestClient.builder();
 		server = MockRestServiceServer.bindTo(builder).build();
@@ -165,6 +166,41 @@ class GithubProxyServiceTest {
 		service.searchRepositories(params("q", "c++ language:cpp", "sort", "stars", "order", "desc",
 				"access_token", "leak", "callback", "x"));
 		server.verify();
+	}
+
+	@Test
+	void forwardsUserProfileAsIs() {
+		server.expect(requestTo(API + "/users/octocat"))
+				.andRespond(withSuccess("{\"login\":\"octocat\",\"avatar_url\":\"https://a\",\"name\":\"The Octocat\",\"bio\":null}",
+						MediaType.APPLICATION_JSON));
+
+		ProxyResult result = service.getUser("octocat");
+
+		assertThat(body(result)).contains("\"avatar_url\":\"https://a\"", "\"bio\":null");
+		server.verify();
+	}
+
+	@Test
+	void forwardsReadmeWithRefAndPassesThroughMissingReadme() {
+		server.expect(requestTo(API + "/repos/octocat/octocat/readme"))
+				.andRespond(withSuccess("{\"encoding\":\"base64\",\"content\":\"SGVsbG8=\\n\",\"download_url\":\"https://raw/README.md\"}",
+						MediaType.APPLICATION_JSON).header(HttpHeaders.ETAG, "\"r1\""));
+		server.expect(requestTo(API + "/repos/octocat/Hello-World/readme?ref=dev%2Ffeature"))
+				.andRespond(withResourceNotFound().contentType(MediaType.APPLICATION_JSON).body("{\"message\":\"Not Found\"}"));
+
+		ProxyResult profileReadme = service.getRepoReadme("octocat", "octocat", params());
+		ProxyResult missing = service.getRepoReadme("octocat", "Hello-World", params("ref", "dev/feature", "foo", "bar"));
+
+		assertThat(profileReadme.response().status()).isEqualTo(200);
+		assertThat(body(profileReadme)).contains("\"encoding\":\"base64\"", "download_url");
+		assertThat(missing.response().status()).isEqualTo(404);
+		// README 없음(404)도 캐시되어 반복 요청이 GitHub로 가지 않는다
+		assertThat(service.getRepoReadme("octocat", "Hello-World", params("ref", "dev/feature")).cacheStatus())
+				.isEqualTo(CacheStatus.HIT);
+		server.verify();
+
+		assertThatThrownBy(() -> service.getRepoReadme("octocat", "x", params("ref", "")))
+				.isInstanceOf(InvalidRequestException.class);
 	}
 
 	@Test

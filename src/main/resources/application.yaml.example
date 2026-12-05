@@ -16,6 +16,8 @@ proxy:
     # 직접 넣으려면 콜론 뒤 빈칸에 붙여 넣으세요: ${GITHUB_TOKEN:github_pat_xxx}
     # (GITHUB_TOKEN 환경 변수가 있으면 그 값이 우선합니다)
     token: ${GITHUB_TOKEN:}
+    # 시작할 때 토큰이 비공개 저장소에 접근할 수 있으면 서버를 띄우지 않음 (README 등으로 비공개 내용 노출 방지)
+    require-public-only-token: ${REQUIRE_PUBLIC_ONLY_TOKEN:true}
     connect-timeout: 5s
     read-timeout: 15s
   cache:
@@ -23,7 +25,12 @@ proxy:
     fresh-ttl: ${CACHE_FRESH_TTL:60s}
     # fresh-ttl 이후에는 ETag로 재검증(304는 rate limit 차감 없음), 이 시간이 지나면 폐기
     max-age: ${CACHE_MAX_AGE:1h}
+    # GraphQL 조회 결과 캐시 최대 항목 수
     max-entries: ${CACHE_MAX_ENTRIES:1000}
+    # REST 응답 캐시 최대 크기 (README처럼 큰 응답이 있어 바이트 기준)
+    max-bytes: ${CACHE_MAX_BYTES:64MB}
+    # GraphQL 조회(잔디, 언어 집계 등)는 ETag 재검증이 없으므로 더 길게 캐시
+    graphql-fresh-ttl: ${CACHE_GRAPHQL_FRESH_TTL:10m}
   cors:
     # 쉼표로 구분. 와일드카드 패턴 가능 (예: https://*.vercel.app)
     allowed-origins: ${CORS_ALLOWED_ORIGINS:http://localhost:5173,http://localhost:4173,https://react-github-visualizer-omega.vercel.app}
